@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Bagian 1 — Kok Kelasnya Kosong? (Chibi 3D)</title>
+<style>
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:#111;
+    display:grid;
+    place-items:center;
+    min-height:100vh;
+    font-family:Arial,sans-serif;
+    overflow:hidden;
+  }
+  canvas#out{
+    height:92vh;
+    max-width:100vw;
+    aspect-ratio:9/16;
+    object-fit:contain;
+    border-radius:14px;
+    box-shadow:0 12px 40px rgba(0,0,0,.7);
+    background:#1a1c26;
+  }
+  .bar{
+    position:fixed;
+    top:10px;
+    left:10px;
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    z-index:20;
+    background:rgba(20,20,28,.88);
+    padding:8px 10px;
+    border-radius:10px;
+    border:1px solid #35394d;
+    backdrop-filter:blur(6px);
+  }
+  button,label.btn{
+    background:#262938;
+    color:#fff;
+    border:1px solid #454a64;
+    padding:6px 11px;
+    border-radius:7px;
+    font-size:12px;
+    font-weight:700;
+    cursor:pointer;
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    user-select:none;
+  }
+  button:hover,label.btn:hover{background:#353a50}
+  button#playPause{background:#2d6a4f;border-color:#40916c}
+  button#rec{background:#c92a3e;border-color:#e0485b}
+  button#rec.recording{background:#ff9f1c;color:#111;border-color:#ffbf69}
+  span#status{
+    color:#d0d6ea;
+    font-size:11px;
+    align-self:center;
+    margin-left:4px;
+    font-variant-numeric:tabular-nums;
+  }
+  input[type=range]#scrubber{
+    width:110px;
+    accent-color:#c8f54a;
+    cursor:pointer;
+    align-self:center;
+  }
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="playPause">Jeda</button>
+  <button id="restartBtn">Ulang 00:00</button>
+  <label class="btn" for="audioFile">Muat Audio MP3</label>
+  <input id="audioFile" type="file" accept="audio/*">
+  <button id="rec">Rekam (.webm)</button>
+  <input id="scrubber" type="range" min="0" max="76.04" step="0.05" value="0">
+  <span id="status">Memuat 3D...</span>
+</div>
+<canvas id="out" width="720" height="1280"></canvas>
+<audio id="voice" preload="auto"></audio>
+
+<script>
+// Pemuat Three.js r128 otomatis dengan fallback CDN agar langsung autoplay tanpa error
+(function loadThree(urls, idx){
+  if(window.THREE){ initApp(); return; }
+  if(idx >= urls.length){
+    const c = document.getElementById('out'), g = c.getContext('2d');
+    g.fillStyle = '#181a24'; g.fillRect(0,0,720,1280);
+    g.fillStyle = '#fff'; g.font = 'bold 28px Arial'; g.textAlign = 'center';
+    g.fillText('Gagal memuat Three.js dari CDN.', 360, 620);
+    return;
+  }
+  const s = document.createElement('script');
+  s.src = urls[idx];
+  s.onload = () => initApp();
+  s.onerror = () => loadThree(urls, idx + 1);
+  document.head.appendChild(s);
+})([
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+  'https://unpkg.com/three@0.128.0/build/three.min.js',
+  'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+], 0);
+
+function initApp(){
+  // 29 Shot terkalibrasi tepat 76.04 detik dengan komposisi kamera stabil & terarah (push-in lembut)
+  const SHOTS = [
+    // SCENE 1A — BERJALAN DI LORONG KAMPUS LANTAI 3 (0.00s - 25.33s)
+    {t:5.43, phase:'walk_hall',  who:'evan',  cam:'lebar_lorong',    expE:'netral', expN:'sedih',  mood:'siang',  act:'jalan',       sub:'Awalnya hari itu berjalan *seperti* *biasa.* Kami datang ke kampus untuk *kuliah.*'},
+    {t:4.25, phase:'walk_hall',  who:'evan',  cam:'sedang_lorong',   expE:'netral', expN:'sedih',  mood:'siang',  act:'jalan',       sub:'Tapi ada satu hal yang membuat Nawan *mengeluh* sejak *pagi.*'},
+    {t:5.07, phase:'walk_hall',  who:'nawan', cam:'dekat_nawan_h',   expE:'netral', expN:'sedih',  mood:'siang',  act:'sedih',       sub:'Ai, *capek* *nian.* Baru sampai kampus, kelasnyo di *lantai* *tiga* pulo.'},
+    {t:2.61, phase:'walk_hall',  who:'evan',  cam:'dekat_evan_h',    expE:'senang', expN:'sedih',  mood:'siang',  act:'jalan',       sub:'Baru naik *tiga* *lantai* sudah ngeluh.'},
+    {t:1.94, phase:'walk_hall',  who:'nawan', cam:'dekat_nawan_h',   expE:'senang', expN:'marah',  mood:'siang',  act:'jalan',       sub:'Yo *iyolah.* Kau *dak* *capek?*'},
+    {t:3.42, phase:'walk_hall',  who:'evan',  cam:'sedang_lorong',   expE:'senang', expN:'marah',  mood:'siang',  act:'jalan',       sub:'Capek, tapi aku dak *ngumumke* ke *seluruh* *kampus.*'},
+    {t:2.61, phase:'walk_hall',  who:'nawan', cam:'dekat_nawan_h',   expE:'netral', expN:'marah',  mood:'siang',  act:'jalan',       sub:'Dak usah *banyak* *omong.* *Cepatlah.*'},
+
+    // SCENE 1B — DEPAN PINTU & MELIHAT KELAS KOSONG (25.33s - 38.37s)
+    {t:1.38, phase:'at_door',    who:'nawan', cam:'intip_pintu',     expE:'netral', expN:'kaget',  mood:'siang',  act:'kaget',       lookDoor:1, sub:'Lah? Kok *kosong?*'},
+    {t:2.27, phase:'at_door',    who:'evan',  cam:'depan_pintu_2shot',expE:'netral',expN:'kaget',  mood:'siang',  act:'idle',        lookDoor:1, sub:'Belum ado yang *datang* mungkin.'},
+    {t:2.46, phase:'at_door',    who:'nawan', cam:'dekat_nawan_d',   expE:'netral', expN:'kaget',  mood:'siang',  act:'idle',        lookDoor:1, sub:'Jam *segini?* Biasanyo sudah *rame.*'},
+    {t:1.46, phase:'at_door',    who:'evan',  cam:'dekat_evan_d',    expE:'netral', expN:'netral', mood:'siang',  act:'hp',          sub:'Jam *delapan* *lewat.*'},
+    {t:4.16, phase:'at_door',    who:'nawan', cam:'dekat_nawan_d',   expE:'netral', expN:'marah',  mood:'siang',  act:'marah_nawan', sub:'Terus kito ngapoin datang *pagi-pagi* kalau kelasnyo *kosong?*'},
+    {t:1.31, phase:'at_door',    who:'evan',  cam:'depan_pintu_2shot',expE:'netral',expN:'marah',  mood:'siang',  act:'idle',        sub:'Yo *ndak* *tau.*'},
+
+    // TRANSISI MASUK KE DALAM RUANG KELAS 204 (38.37s - 43.40s)
+    {t:2.16, phase:'enter_room', who:'nawan', cam:'masuk_kelas',     expE:'netral', expN:'netral', mood:'kelas',  act:'jalan',       sub:'Eh, Van. Coba cek *grup* *kelas.*'},
+    {t:0.60, phase:'enter_room', who:'evan',  cam:'dekat_evan_kelas',expE:'netral', expN:'netral', mood:'kelas',  act:'hp_jalan',    sub:'*Ngapo?*'},
+    {t:2.27, phase:'enter_room', who:'nawan', cam:'lebar_kelas',     expE:'netral', expN:'netral', mood:'kelas',  act:'jalan',       sub:'Siapo tahu dosennyo *dak* *masuk.*'},
+
+    // SCENE 2 — KEJADIAN PERTAMA DI DALAM KELAS KOSONG (43.40s - 76.04s)
+    {t:2.07, phase:'in_class',   who:'evan',  cam:'dekat_evan_kelas',expE:'netral', expN:'netral', mood:'kelas',  act:'hp',          sub:'Belum ado *pengumuman.*'},
+    {t:1.53, phase:'in_class',   who:'nawan', cam:'kursi_bergeser',  expE:'kaget',  expN:'kaget',  mood:'bahaya', act:'kaget',       lookBack:1, chairSlide:1, sub:'Eh! Kau *dengar* *dak?*'},
+    {t:0.72, phase:'in_class',   who:'evan',  cam:'dekat_evan_kelas',expE:'kaget',  expN:'kaget',  mood:'bahaya', act:'idle',        lookBack:1, sub:'*Dengar.*'},
+    {t:1.12, phase:'in_class',   who:'nawan', cam:'lebar_kelas_bahaya',expE:'netral',expN:'kaget', mood:'bahaya', act:'kaget',       lookBack:1, sub:'*Ado* *orang?*'},
+    {t:1.53, phase:'in_class',   who:'nawan', cam:'dekat_nawan_kelas',expE:'netral',expN:'sedih',  mood:'bahaya', act:'sedih',       sub:'Van... *payo* *keluar.*'},
+    {t:3.69, phase:'in_class',   who:'evan',  cam:'dekat_evan_kelas',expE:'senang', expN:'sedih',  mood:'bahaya', act:'idle',        sub:'*Penakut* *nian* baru dengar kursi, sudah ngajak *kabur.*'},
+    {t:4.53, phase:'in_class',   who:'nawan', cam:'sedang_kelas',    expE:'netral', expN:'marah',  mood:'bahaya', act:'marah_nawan', sub:'Ya terus kau nak duduk di sini sampai kursinya *ngajak* *ngobrol?*'},
+    {t:1.21, phase:'in_class',   who:'evan',  cam:'dekat_evan_kelas',expE:'kaget',  expN:'netral', mood:'bahaya', act:'hp',          sub:'Nah, ada *pesan.*'},
+    {t:0.47, phase:'in_class',   who:'nawan', cam:'dekat_nawan_kelas',expE:'kaget', expN:'kaget',  mood:'bahaya', act:'idle',        sub:'*Apo?*'},
+    {t:4.75, phase:'in_class',   who:'evan',  cam:'sedang_kelas',    expE:'kaget',  expN:'kaget',  mood:'bahaya', act:'hp',          sub:'Ketua kelas bilang... hari ini kita kuliah di *ruang* *204.*'},
+    {t:2.68, phase:'in_class',   who:'nawan', cam:'papan_204',       expE:'kaget',  expN:'kaget',  mood:'bahaya', act:'kaget',       lookSign:1, sub:'Lah... ini *ruang* *204,* kan?'},
+    {t:0.82, phase:'in_class',   who:'evan',  cam:'dekat_evan_kelas',expE:'kaget',  expN:'kaget',  mood:'bahaya', act:'idle',        lookSign:1, sub:'*Iya.*'},
+    {t:7.52, phase:'in_class',   who:'evan',  cam:'atas_kelas_gelap',expE:'marah',  expN:'kaget',  mood:'gelap',  act:'idle',        aura:1, sub:'Masalahnya, pesan berikutnya membuat kami *sadar* bahwa ada sesuatu yang *tidak* *beres* dengan *ruangan* *itu.*'}
+  ];
+
+  const out = document.getElementById('out'), g = out.getContext('2d');
+  const R = new THREE.WebGLRenderer({antialias:true});
+  R.setSize(720, 1280, false);
+  R.shadowMap.enabled = true;
+  R.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const S = new THREE.Scene();
+  const C = new THREE.PerspectiveCamera(42, 9/16, 0.1, 120);
+  const hemi = new THREE.HemisphereLight(0xfff6ea, 0x998877, 0.66);
+  const sun = new THREE.DirectionalLight(0xfff2db, 0.58);
+  sun.position.set(5, 11, 7);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  S.add(hemi, sun);
+
+  const M = c => new THREE.MeshToonMaterial({color:c});
+  const line = new THREE.MeshBasicMaterial({color:0x1a1420, side:THREE.BackSide});
+
+  function box(w,h,d,r,c,p,x=0,y=0,z=0,noOutline=false){
+    const geo = new THREE.BoxGeometry(w,h,d,6,6,6), a = geo.attributes.position, v = new THREE.Vector3(), k = new THREE.Vector3(), n = geo.attributes.normal;
+    const rr = Math.min(r, w/2-.002, h/2-.002, d/2-.002);
+    for(let i=0;i<a.count;i++){
+      v.fromBufferAttribute(a,i);
+      k.set(w/2-rr, h/2-rr, d/2-rr);
+      k.set(Math.max(-k.x,Math.min(k.x,v.x)), Math.max(-k.y,Math.min(k.y,v.y)), Math.max(-k.z,Math.min(k.z,v.z)));
+      v.sub(k).normalize(); n.setXYZ(i,v.x,v.y,v.z); v.multiplyScalar(rr).add(k); a.setXYZ(i,v.x,v.y,v.z);
+    }
+    const m = new THREE.Mesh(geo, M(c));
+    m.position.set(x,y,z); m.castShadow = m.receiveShadow = true;
+    if(!noOutline){
+      const o = new THREE.Mesh(geo, line);
+      o.scale.set(1+.035/w, 1+.035/h, 1+.035/d);
+      m.add(o);
+    }
+    p.add(m);
+    return m;
+  }
+  const grp = (p,x,y,z=0) => { const o = new THREE.Group(); o.position.set(x,y,z); p.add(o); return o; };
+
+  function makeSignTexture(txt, bg, fg, border, subTxt){
+    const c = document.createElement('canvas'); c.width = 512; c.height = 220;
+    const q = c.getContext('2d');
+    q.fillStyle = bg; q.fillRect(0,0,512,220);
+    q.lineWidth = 14; q.strokeStyle = border; q.strokeRect(10,10,492,200);
+    if(subTxt){
+      q.fillStyle = '#444'; q.font = '800 36px Arial,sans-serif';
+      q.textAlign = 'center'; q.textBaseline = 'middle';
+      q.fillText(subTxt, 256, 56);
+      q.fillStyle = fg; q.font = '900 108px Arial,sans-serif';
+      q.fillText(txt, 256, 140);
+    } else {
+      q.fillStyle = fg; q.font = '900 92px Arial,sans-serif';
+      q.textAlign = 'center'; q.textBaseline = 'middle';
+      q.fillText(txt, 256, 114);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  // ---- PEMBUAT TOKOH CHIBI 3D (tinggi ±2.6 unit)
+  function createChibi(cfg){
+    const root = grp(S, cfg.x, 0, cfg.z);
+    const body = grp(root, 0, .6);
+    box(.72, .68, .46, .16, cfg.shirt, body, 0, .36);
+    box(.05, .24, .05, .02, 0xf4f1ea, body, -.13, .48, .24);
+    box(.05, .24, .05, .02, 0xf4f1ea, body, .13, .48, .24);
+    box(.5, .55, .22, .1, cfg.bag, body, 0, .38, -.32);
+
+    const head = grp(body, 0, .68);
+    box(1.15, 1.05, 1.0, .26, cfg.skin, head, 0, .52);
+    box(1.24, .5, 1.1, .2, cfg.hair, head, 0, .98, -.03);
+    box(1.22, .8, .35, .15, cfg.hair, head, 0, .62, -.42);
+    if(cfg.jambul){
+      box(.48, .3, .46, .14, cfg.hair, head, .08, 1.24, .08);
+      for(let i=-2;i<=2;i++) box(.25, i%2?.22:.28, .14, .06, cfg.hair, head, i*.22, .82, .51);
+    } else {
+      for(let i=-2;i<=2;i++) box(.27, i%2?.28:.2, .14, .06, cfg.hair, head, i*.23, .8, .51);
+    }
+
+    const fc = document.createElement('canvas'); fc.width = fc.height = 512;
+    const f = fc.getContext('2d'), ft = new THREE.CanvasTexture(fc);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(.92, .72), new THREE.MeshBasicMaterial({map:ft, transparent:true}));
+    face.position.set(0, .4, .525);
+    head.add(face);
+
+    const arms = [-1,1].map(s => {
+      const a = grp(body, s*.42, .58);
+      box(.22, .4, .24, .1, cfg.shirt, a, s*.04, -.15);
+      box(.26, .26, .26, .12, cfg.skin, a, s*.05, -.4);
+      return a;
+    });
+
+    let phone = null;
+    if(cfg.hasPhone){
+      phone = grp(arms[1], .05, -.44, .16);
+      box(.16, .26, .03, .01, 0x1c2230, phone, 0, 0, 0);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(.13, .22), new THREE.MeshBasicMaterial({color:0x7ce8ff}));
+      scr.position.set(0, 0, .018);
+      phone.add(scr);
+      phone.visible = false;
+    }
+
+    const legs = [-1,1].map(s => {
+      const l = grp(root, s*.19, .62);
+      box(.26, .44, .28, .08, cfg.pants, l, 0, -.22);
+      box(.3, .2, .44, .09, 0xffffff, l, 0, -.5, .07);
+      return l;
+    });
+
+    function drawFace(e, blink, talk){
+      f.clearRect(0,0,512,512);
+      f.lineCap = 'round';
+      f.strokeStyle = '#2a1b22';
+      const stroke = (w,a,b,c,d,x,y) => { f.lineWidth=w; f.beginPath(); f.moveTo(a,b); f.quadraticCurveTo(c,d,x,y); f.stroke(); };
+      for(const s of [-1,1]){
+        const x = 256 + s*115, y = 270;
+        if(e === 'senang') stroke(20, x-48, y+10, x, y-55, x+48, y+10);
+        else if(blink) stroke(18, x-48, y, x, y+20, x+48, y);
+        else {
+          const ry = e==='kaget'?72 : e==='marah'?40 : e==='sedih'?42 : 60;
+          const py = e==='sedih' ? y+14 : y;
+          const pr = e==='kaget' ? 18 : 30;
+          const oval = (c,cx,cy,rx,r) => { f.fillStyle=c; f.beginPath(); f.ellipse(cx,cy,rx,r,0,0,7); f.fill(); };
+          oval('#fff', x, y, 50, ry);
+          oval(cfg.iris, x, py, 36, Math.min(ry,46));
+          oval('#10101c', x, py, pr*.7, Math.min(ry,pr));
+          oval('#fff', x+13, py-15, 11, 11);
+          oval('#fff', x-12, py+14, 5, 5);
+          stroke(14, x-54, y-ry*.7, x, y-ry*1.25, x+54, y-ry*.7);
+        }
+        const tilt = e==='marah'?28 : e==='sedih'?-24 : 0;
+        const by = e==='kaget'?135 : 165;
+        stroke(15, x-s*45, by+tilt, x, by-8, x+s*45, by-tilt*.3);
+        f.fillStyle = 'rgba(255,100,110,.28)';
+        f.beginPath(); f.ellipse(x+s*35, 365, 38, 20, 0, 0, 7); f.fill();
+      }
+      if(e === 'kaget'){
+        f.fillStyle = '#7a2c35'; f.beginPath(); f.ellipse(256, 420, 28, 38, 0, 0, 7); f.fill();
+      } else if(talk){
+        f.fillStyle = '#7a2c35'; f.beginPath(); f.ellipse(256, 416, 26, 20, 0, 0, 7); f.fill();
+      } else {
+        const d = e==='senang'?55 : e==='sedih'?-32 : e==='marah'?-8 : 8;
+        stroke(14, 218, 410, 256, 410+d, 294, 410);
+      }
+      ft.needsUpdate = true;
+    }
+
+    return {root, body, head, arms, legs, phone, drawFace};
+  }
+
+  // Evan (kiri, x=-0.75) & Nawan (kanan, x=+0.75)
+  const evan = createChibi({
+    x:-0.75, z:2.6, shirt:0x1f3a93, bag:0x8b8f9c, skin:0xf6d3bd, hair:0x17142b, pants:0x15121f, iris:'#2e8fa8', jambul:false, hasPhone:true
+  });
+  const nawan = createChibi({
+    x:0.75, z:2.6, shirt:0x8e2b3a, bag:0x7a5230, skin:0xf3ccb4, hair:0x36211a, pants:0x1a1826, iris:'#7c4d2b', jambul:true, hasPhone:false
+  });
+
+  // ---- DUNIA 3D TERPADU: LORONG KAMPUS LANTAI 3 (z > 0) -> PINTU TERBUKA -> RUANG KELAS 204 (z < 0)
+  const hallSegments = [];
+  const SEG_LEN = 5.0;
+  const NUM_SEGS = 10;
+  for(let i=0; i<NUM_SEGS; i++){
+    const seg = grp(S, 0, 0, 0);
+    const tile = new THREE.Mesh(new THREE.PlaneGeometry(7.2, SEG_LEN), M(i%2 ? 0xe7dccf : 0xdfd3c4));
+    tile.rotation.x = -Math.PI/2; tile.receiveShadow = true; seg.add(tile);
+    box(7.2, .02, .06, .005, 0xc3b4a4, seg, 0, .01, -SEG_LEN/2, true);
+    box(.4, 5.2, SEG_LEN, .05, 0xf2e6d5, seg, -3.6, 2.6, 0, true);
+    box(.4, 5.2, SEG_LEN, .05, 0xf2e6d5, seg,  3.6, 2.6, 0, true);
+    box(.32, 5.2, .36, .04, 0xd8c8b4, seg, -3.32, 2.6, -2.2, true);
+    box(.32, 5.2, .36, .04, 0xd8c8b4, seg,  3.32, 2.6, -2.2, true);
+    box(1.5, .1, .28, .03, 0xffffff, seg, 0, 4.95, 0, true);
+    box(.12, 2.0, 2.4, .04, 0x9fd3f5, seg, -3.35, 2.75, .2, true);
+    box(.16, .14, 2.6, .02, 0x5d4c3e, seg, -3.33, 1.75, .2, true);
+    if(i%2===0){
+      box(.45, 2.2, 1.4, .04, 0x5a7396, seg, 3.18, 1.1, .3);
+    }
+    hallSegments.push(seg);
+  }
+
+  // Grup Ruang Kelas 204 + Dinding Pintu Masuk pada local z = 0
+  const roomGroup = grp(S, 0, 0, 0);
+
+  // Dinding pemisah lorong & kelas (lubang pintu terbuka lebar x = -1.25 s/d +1.25)
+  box(2.55, 5.4, .34, .04, 0xe8d8c3, roomGroup, -2.52, 2.7, 0, true);
+  box(2.55, 5.4, .34, .04, 0xe8d8c3, roomGroup,  2.52, 2.7, 0, true);
+  box(2.5,  2.05,.34, .04, 0xe8d8c3, roomGroup,  0,    4.37,0, true);
+  // Kusen pintu kayu
+  box(.18, 3.4, .42, .03, 0x4b3628, roomGroup, -1.22, 1.7, 0);
+  box(.18, 3.4, .42, .03, 0x4b3628, roomGroup,  1.22, 1.7, 0);
+  box(2.62, .18,.42, .03, 0x4b3628, roomGroup,  0,    3.38,0);
+
+  // Daun pintu kayu terbuka lebar ke dalam kelas
+  const doorLeaf = grp(roomGroup, 1.15, 0, -0.15);
+  box(2.2, 3.28, .12, .03, 0x7c5336, doorLeaf, -1.1, 1.65, 0);
+  box(.16, .16, .24, .03, 0xd4af37, doorLeaf, -1.95, 1.55, 0);
+  doorLeaf.rotation.y = 1.68;
+
+  // Plang "RUANG 204" di sisi lorong & plang "LT. 3"
+  const signHallSide = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.55, .66),
+    new THREE.MeshBasicMaterial({map:makeSignTexture('204', '#fffaf0', '#b81d24', '#222', 'RUANG')})
+  );
+  signHallSide.position.set(0, 3.88, .20);
+  roomGroup.add(signHallSide);
+
+  const signLt3 = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.15, .48),
+    new THREE.MeshBasicMaterial({map:makeSignTexture('LT. 3', '#253c6e', '#ffffff', '#111')})
+  );
+  signLt3.position.set(-2.35, 3.45, .20);
+  roomGroup.add(signLt3);
+
+  // Plang "RUANG 204" di sisi DALAM kelas di atas pintu (menghadap -Z ke dalam kelas)
+  const signClassSide = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.70, .72),
+    new THREE.MeshBasicMaterial({map:makeSignTexture('204', '#fffaf0', '#b81d24', '#222', 'RUANG')})
+  );
+  signClassSide.position.set(0, 3.92, -.20);
+  signClassSide.rotation.y = Math.PI;
+  roomGroup.add(signClassSide);
+
+  // Lantai & dinding Ruang Kelas 204 (z = 0 s/d z = -13.8)
+  const clsFloor = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 13.8), M(0xdcd3c6));
+  clsFloor.rotation.x = -Math.PI/2;
+  clsFloor.position.set(0, 0, -6.9);
+  clsFloor.receiveShadow = true;
+  roomGroup.add(clsFloor);
+
+  box(11.4, 5.4, .4, .05, 0xe9dfd1, roomGroup, 0, 2.7, -13.6, true);
+  box(.4, 5.4, 14.0, .05, 0xefe6d8, roomGroup, -5.5, 2.7, -6.8, true);
+  box(.4, 5.4, 14.0, .05, 0xefe6d8, roomGroup,  5.5, 2.7, -6.8, true);
+
+  // Papan tulis & jendela kaca ruang kelas
+  box(.12, 2.0, 4.4, .04, 0xf8fafc, roomGroup, 5.24, 2.45, -4.4);
+  box(.16, 2.15, 4.55, .04, 0x4b5563, roomGroup, 5.26, 2.45, -4.4, true);
+  for(let wz=-4.2; wz>=-11.2; wz-=3.5){
+    box(.12, 2.0, 2.3, .04, 0xa8d8f8, roomGroup, -5.25, 2.75, wz, true);
+  }
+  box(2.4, .1, .3, .03, 0xffffff, roomGroup, 0, 5.05, -4.5, true);
+  box(2.4, .1, .3, .03, 0xffffff, roomGroup, 0, 5.05, -9.2, true);
+
+  // Barisan meja & kursi kayu kosong di Ruang 204
+  let targetChair = null;
+  for(let row=0; row<3; row++){
+    for(let col=-1; col<=1; col++){
+      const zDesk = -4.6 - row*2.3;
+      const desk = grp(roomGroup, col*2.35, 0, zDesk);
+      box(1.48, .1, .76, .03, 0xb88655, desk, 0, .82, 0);
+      box(.1, .8, .1, .02, 0x3b404e, desk, -.62, .4, -.28);
+      box(.1, .8, .1, .02, 0x3b404e, desk,  .62, .4, -.28);
+      box(.1, .8, .1, .02, 0x3b404e, desk, -.62, .4,  .28);
+      box(.1, .8, .1, .02, 0x3b404e, desk,  .62, .4,  .28);
+
+      const chair = grp(roomGroup, col*2.35, 0, zDesk - 0.65);
+      box(.76, .08, .66, .03, 0x9e6b3b, chair, 0, .5, 0);
+      box(.76, .56, .08, .03, 0x9e6b3b, chair, 0, .88, -.28);
+      box(.08, .5, .08, .02, 0x2c303a, chair, -.3, .25, -.25);
+      box(.08, .5, .08, .02, 0x2c303a, chair,  .3, .25, -.25);
+      box(.08, .5, .08, .02, 0x2c303a, chair, -.3, .25,  .25);
+      box(.08, .5, .08, .02, 0x2c303a, chair,  .3, .25,  .25);
+      if(row===1 && col===0) targetChair = chair;
+    }
+  }
+
+  // Aura ungu misterius di akhir cerita
+  const gc = document.createElement('canvas'); gc.width = gc.height = 256;
+  const q = gc.getContext('2d'), gr = q.createRadialGradient(128,128,10,128,128,128);
+  gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  q.fillStyle = gr; q.fillRect(0,0,256,256);
+  const aura = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(gc), color:0x9b6bff, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true}));
+  aura.position.set(0, 1.5, -2.6);
+  S.add(aura);
+
+  const MOOD = {
+    siang:  [0xd9e8f5, 0xfff6ea, 0x998877, .66, 0xfff2db, .58],
+    kelas:  [0xc7d2de, 0xf2f7ff, 0x7c7872, .68, 0xffffff, .56],
+    bahaya: [0x4c3f6b, 0xa892eb, 0x2c1e38, .50, 0xd8a8ff, .45],
+    gelap:  [0x120f1c, 0x5c4b8a, 0x100c18, .36, 0x8d6ee6, .34]
+  };
+
+  // Komposisi kamera statis-terarah dengan push-in halus (tanpa kamera berputar-putar ngasal)
+  const CAM = {
+    // Scene 1A: Lorong Kampus Lantai 3 (Evan & Nawan berjalan ke -Z)
+    lebar_lorong:       [[0, 3.8, -2.5],     [0, 3.5, -1.9],     [0, 1.4, 2.6]],
+    sedang_lorong:      [[0, 2.0, -1.1],     [0, 1.9, -0.5],     [0, 1.4, 2.6]],
+    dekat_evan_h:       [[-.75, 1.85, 0.25], [-.75, 1.82, 0.65], [-.75, 1.55, 2.6]],
+    dekat_nawan_h:      [[.75, 1.85, 0.25],  [.75, 1.82, 0.65],  [.75, 1.55, 2.6]],
+
+    // Scene 1B: Berhenti di depan pintu terbuka Ruang 204
+    intip_pintu:        [[0, 2.35, 5.1],     [0, 2.25, 4.4],     [0, 1.4, -4.5]],
+    depan_pintu_2shot:  [[0, 2.05, 0.35],    [0, 1.98, 0.75],    [0, 1.55, 2.6]],
+    dekat_evan_d:       [[-.75, 1.85, 0.45], [-.75, 1.82, 0.80], [-.75, 1.55, 2.6]],
+    dekat_nawan_d:      [[.75, 1.85, 0.45],  [.75, 1.82, 0.80],  [.75, 1.55, 2.6]],
+
+    // Transisi masuk kelas (kamera di dalam kelas menghadap pintu masuk)
+    masuk_kelas:        [[0, 2.15, -4.8],    [0, 2.05, -5.4],    [0, 1.45, 0.2]],
+
+    // Scene 2: Di dalam Ruang Kelas 204 (memperlihatkan ruang kelas kosong yang jelas di latar)
+    lebar_kelas:        [[0, 3.4, -1.4],     [0, 3.2, -1.8],     [0, 1.2, -6.8]],
+    lebar_kelas_bahaya: [[0, 3.3, -1.5],     [0, 3.1, -1.9],     [0, 1.2, -6.8]],
+    sedang_kelas:       [[0, 2.05, -5.6],    [0, 1.98, -5.1],    [0, 1.4, -2.3]],
+    dekat_evan_kelas:   [[-.75, 1.85, -4.5], [-.75, 1.82, -4.1], [-.75, 1.55, -2.3]],
+    dekat_nawan_kelas:  [[.75, 1.85, -4.5],  [.75, 1.82, -4.1],  [.75, 1.55, -2.3]],
+
+    // Shot khusus: Kursi belakang bergeser sendiri
+    kursi_bergeser:     [[0, 1.75, -5.0],    [0, 1.65, -5.5],    [0, 0.65, -8.3]],
+
+    // Shot khusus: Pintu kelas & papan nomor RUANG 204 di atas pintu
+    papan_204:          [[0, 2.75, -3.6],    [0, 2.95, -3.1],    [0, 3.65, -0.20]],
+
+    // Penutup sudut tinggi kelas gelap
+    atas_kelas_gelap:   [[0, 3.8, -5.6],     [0, 3.5, -5.0],     [0, 1.2, -2.6]]
+  };
+
+  function drawSubtitle(s, x, y, size){
+    const w = s.split(' ');
+    const cleanWords = w.map(t => t.replace(/\*/g,''));
+    let fontSize = size;
+    g.font = `900 ${fontSize}px Arial,sans-serif`;
+    const sp = () => fontSize * 0.28;
+    const totalW = () => cleanWords.reduce((a,c) => a + g.measureText(c).width, 0) + sp() * (cleanWords.length - 1);
+    while(totalW() > 640 && fontSize > 30){
+      fontSize -= 2;
+      g.font = `900 ${fontSize}px Arial,sans-serif`;
+    }
+    g.textBaseline = 'middle';
+    let cx = x - totalW() / 2;
+    g.lineWidth = fontSize * 0.22;
+    g.lineJoin = 'round';
+    g.strokeStyle = '#111';
+    for(let i=0; i<w.length; i++){
+      const c = cleanWords[i];
+      g.fillStyle = w[i].includes('*') ? '#c8f54a' : '#fff';
+      g.strokeText(c, cx, y);
+      g.fillText(c, cx, y);
+      cx += g.measureText(c).width + sp();
+    }
+  }
+
+  const total = SHOTS.reduce((a,s) => a + s.t, 0);
+  let virtualTime = 0, lastFrameTime = performance.now(), paused = false;
+  let rec = null, useAudioClock = false;
+  const voiceEl = document.getElementById('voice');
+  const statusEl = document.getElementById('status');
+  const scrubber = document.getElementById('scrubber');
+  const playPauseBtn = document.getElementById('playPause');
+
+  function animateChar(ch, isTalking, exp, act, T, u, targetYaw, headPitch){
+    const isWalking = (act === 'jalan' || act === 'hp_jalan');
+    const walk = isWalking ? Math.sin(T * 8.6) : 0;
+    ch.body.position.y = .6 + Math.sin(T * 3.2) * .018 + Math.abs(walk) * .055;
+    ch.root.position.y = (act === 'kaget' && u < .4) ? Math.sin(u/.4 * Math.PI) * .26 : 0;
+    ch.root.rotation.y += (targetYaw - ch.root.rotation.y) * 0.18;
+    const basePitch = (act === 'sedih') ? .34 : (headPitch || 0);
+    ch.head.rotation.x += (basePitch - ch.head.rotation.x) * 0.18;
+    ch.head.rotation.z = Math.sin(T * 1.5) * .035;
+    ch.legs.forEach((l,i) => l.rotation.x = walk * (i ? -.56 : .56));
+    ch.arms.forEach((a,i) => {
+      let rx = walk * (i ? .66 : -.66);
+      let rz = i ? .18 : -.18;
+      if((act === 'hp' || act === 'hp_jalan') && i === 1){ rx = -1.15; rz = -.25; }
+      if(act === 'marah_nawan' && i === 1){ rx = -1.4 + Math.sin(T*12)*.2; rz = .35; }
+      a.rotation.set(rx, 0, rz);
+    });
+    if(ch.phone) ch.phone.visible = (act === 'hp' || act === 'hp_jalan');
+    const mouthOpen = isTalking && (Math.sin(T * 22) > 0);
+    ch.drawFace(exp, (T % 3.1) < .12, mouthOpen);
+  }
+
+  function frame(now){
+    const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+    lastFrameTime = now;
+
+    if(useAudioClock && !voiceEl.paused && !voiceEl.ended){
+      virtualTime = voiceEl.currentTime;
+    } else if(!paused){
+      virtualTime += dt;
+      if(virtualTime >= total){
+        if(rec){
+          rec.stop(); rec = null;
+          document.getElementById('rec').classList.remove('recording');
+          document.getElementById('rec').textContent = 'Rekam (.webm)';
+        }
+        virtualTime = virtualTime % total;
+      }
+    }
+
+    const T = Math.max(0, Math.min(total - 0.001, virtualTime));
+    scrubber.value = T.toFixed(2);
+
+    let s = SHOTS[0], u = T;
+    for(const item of SHOTS){
+      if(u < item.t){ s = item; break; }
+      u -= item.t;
+    }
+    const p = Math.min(1, Math.max(0, u / s.t));
+    const e = p * p * (3 - 2 * p);
+    const m = MOOD[s.mood], c = CAM[s.cam];
+
+    S.background = new THREE.Color(m[0]);
+    S.fog = new THREE.Fog(m[0], 16, 46);
+    hemi.color.set(m[1]); hemi.groundColor.set(m[2]); hemi.intensity = m[3];
+    sun.color.set(m[4]); sun.intensity = m[5];
+
+    // 1. Treadmill scrolling lorong & posisi pintu Ruang 204
+    const WALK_END = 25.33;
+    const walkProgress = Math.min(T, WALK_END);
+    const scrollOffset = walkProgress * 1.42;
+    const totalLen = NUM_SEGS * SEG_LEN;
+    for(let i=0; i<NUM_SEGS; i++){
+      let z = (i * SEG_LEN + scrollOffset) % totalLen;
+      if(z > totalLen - 12) z -= totalLen;
+      hallSegments[i].position.z = z + 2.5;
+    }
+    const distLeft = Math.max(0, (WALK_END - T) * 1.42);
+    roomGroup.position.z = -distLeft;
+
+    // 2. Posisi & orientasi tokoh di setiap fase cerita
+    let charZ = 2.6;
+    let yawE = Math.PI;
+    let yawN = Math.PI;
+    let pitchE = 0;
+    let pitchN = 0;
+
+    if(s.phase === 'walk_hall'){
+      charZ = 2.6;
+      yawE = Math.PI - (s.who === 'nawan' ? 0.22 : 0.10);
+      yawN = Math.PI + (s.who === 'evan' ? 0.22 : 0.10);
+    } else if(s.phase === 'at_door'){
+      charZ = 2.6;
+      if(s.lookDoor){
+        yawE = Math.PI - 0.14;
+        yawN = Math.PI + 0.14;
+      } else {
+        yawE = Math.PI * 0.76;
+        yawN = -Math.PI * 0.76;
+      }
+    } else if(s.phase === 'enter_room'){
+      // Melangkah masuk melewati pintu terbuka ke dalam Ruang 204 (z = +2.6 -> z = -2.3)
+      const enterP = Math.min(1, Math.max(0, (T - 38.37) / 5.03));
+      const enterEase = enterP * enterP * (3 - 2 * enterP);
+      charZ = 2.6 + (-2.3 - 2.6) * enterEase;
+      yawE = Math.PI;
+      yawN = Math.PI;
+    } else {
+      charZ = -2.3;
+      if(s.lookBack){
+        yawE = Math.PI - 0.15;
+        yawN = Math.PI + 0.15;
+      } else if(s.lookSign){
+        yawE = 0.12;
+        yawN = -0.12;
+        pitchE = -0.32;
+        pitchN = -0.30;
+      } else if(s.cam === 'lebar_kelas' || s.cam === 'lebar_kelas_bahaya' || s.cam === 'atas_kelas_gelap'){
+        yawE = Math.PI - 0.18;
+        yawN = Math.PI + 0.18;
+      } else {
+        yawE = Math.PI * 0.85;
+        yawN = -Math.PI * 0.85;
+      }
+    }
+
+    evan.root.position.set(-0.75, 0, charZ);
+    nawan.root.position.set(0.75, 0, charZ);
+
+    // 3. Kursi belakang bergeser mundur saat SFX chair scraping
+    if(targetChair){
+      if(T < 45.47){
+        targetChair.position.z = -7.55;
+        targetChair.rotation.y = 0;
+      } else if(s.chairSlide){
+        const slideT = Math.min(1, (T - 45.47) / 1.35);
+        targetChair.position.z = -7.55 - slideT * 0.85;
+        targetChair.rotation.y = Math.sin((T - 45.47) * 36) * 0.14 * (1 - slideT);
+      } else {
+        targetChair.position.z = -8.40;
+        targetChair.rotation.y = 0.06;
+      }
+    }
+
+    const actE = (s.who === 'evan' || s.act === 'hp' || s.act === 'hp_jalan' || s.act === 'jalan' || s.act === 'kaget') ? s.act : 'idle';
+    const actN = (s.who === 'nawan' || s.act === 'jalan' || s.act === 'kaget') ? s.act : 'idle';
+    animateChar(evan, s.who === 'evan', s.expE, actE, T, u, yawE, pitchE);
+    animateChar(nawan, s.who === 'nawan', s.expN, actN, T + .4, u, yawN, pitchN);
+
+    aura.visible = !!s.aura;
+    aura.scale.setScalar(3.6 + Math.sin(T * 7) * .28);
+
+    // 4. Kamera stabil terarah dengan push-in lembut
+    const p0 = new THREE.Vector3(c[0][0], c[0][1], c[0][2]);
+    const p1 = new THREE.Vector3(c[1][0], c[1][1], c[1][2]);
+    C.position.copy(p0).lerp(p1, e);
+    C.lookAt(c[2][0], c[2][1], c[2][2]);
+
+    R.render(S, C);
+    g.drawImage(R.domElement, 0, 0);
+
+    // Fade to black di penutup narasi
+    if(s.mood === 'gelap'){
+      const fade = Math.min(.84, p * 1.1);
+      g.fillStyle = `rgba(8,6,14,${fade})`;
+      g.fillRect(0, 0, 720, 1280);
+    }
+
+    // Subtitle dialog & narasi penuh per 2 kata (aman di atas 15% bawah layar)
+    const words = s.sub.split(' '), n = Math.ceil(words.length / 2), idx = Math.min(n - 1, Math.floor(p * n));
+    drawSubtitle(words.slice(idx*2, idx*2 + 2).join(' '), 360, 1010, 56);
+
+    statusEl.textContent = `${T.toFixed(1)}s / ${total.toFixed(1)}s`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  playPauseBtn.onclick = () => {
+    paused = !paused;
+    playPauseBtn.textContent = paused ? 'Lanjut' : 'Jeda';
+    if(voiceEl.src){
+      if(paused) voiceEl.pause();
+      else { voiceEl.currentTime = virtualTime; voiceEl.play(); }
+    }
+  };
+
+  document.getElementById('restartBtn').onclick = () => {
+    virtualTime = 0;
+    paused = false;
+    playPauseBtn.textContent = 'Jeda';
+    if(voiceEl.src){ voiceEl.currentTime = 0; voiceEl.play(); }
+  };
+
+  scrubber.oninput = () => {
+    virtualTime = parseFloat(scrubber.value);
+    if(voiceEl.src) voiceEl.currentTime = virtualTime;
+  };
+
+  document.getElementById('audioFile').onchange = e => {
+    const file = e.target.files[0];
+    if(!file) return;
+    voiceEl.src = URL.createObjectURL(file);
+    useAudioClock = true;
+    paused = false;
+    playPauseBtn.textContent = 'Jeda';
+    virtualTime = 0;
+    voiceEl.currentTime = 0;
+    voiceEl.play();
+  };
+
+  document.getElementById('rec').onclick = () => {
+    if(rec) return;
+    const stream = out.captureStream(30);
+    if(voiceEl.src && voiceEl.captureStream){
+      try {
+        const aStream = voiceEl.captureStream();
+        aStream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+      } catch(err) {}
+    }
+    const chunks = [];
+    rec = new MediaRecorder(stream, {mimeType:'video/webm'});
+    rec.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(chunks, {type:'video/webm'}));
+      a.download = 'bagian1-kok-kelasnya-kosong.webm';
+      a.click();
+    };
+    const btn = document.getElementById('rec');
+    btn.classList.add('recording');
+    btn.textContent = 'Merekam...';
+    paused = false;
+    playPauseBtn.textContent = 'Jeda';
+    virtualTime = 0;
+    if(voiceEl.src){ voiceEl.currentTime = 0; voiceEl.play(); }
+    rec.start();
+  };
+}
+</script>
+</body>
+</html>
